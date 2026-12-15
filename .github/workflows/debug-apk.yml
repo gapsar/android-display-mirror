@@ -1,0 +1,35 @@
+name: Debug APK
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Use JDK
+        uses: actions/setup-java@v6
+        with:
+          distribution: "zulu"
+          java-version: "21"
+          cache: "gradle"
+
+      - name: Use Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: "1.25.10"
+
+      - name: Build
+        run: |
+          chmod +x ./build.sh ./gradlew
+          ./build.sh
+          ./gradlew assembleDebug --stacktrace
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: display-mirror-debug
+          path: app/build/outputs/apk/debug/*.apk

@@ -31,6 +31,10 @@ sed -i 's|deriveStreamMasterKey(c.fpAesKey, sharedSecret(c.PairKeys), c.encrypte
 sed -i 's|if c.encrypted \&\& len(sharedSecret(c.PairKeys)) > 0 {|if len(sharedSecret(c.PairKeys)) > 0 {|' internal/airplay/fairplay.go
 sed -i 's|return fmt.Errorf("SETUP response omitted eventPort")|if !modernControlSetup { dbg("[EVENT] receiver omitted eventPort, continuing without event channel"); return nil }\n\t\treturn fmt.Errorf("SETUP response omitted eventPort")|' internal/airplay/mirror.go
 
+# some legacy receivers advertise an eventPort that nothing listens on; the event channel is optional for them
+sed -i 's|return fmt.Errorf("connect receiver event channel: %w", err)|if !modernControlSetup { dbg("[EVENT] event port refused (%v), continuing without event channel", err); receiverEventPort = -1; return nil }\n\t\t\treturn fmt.Errorf("connect receiver event channel: %w", err)|' internal/airplay/mirror.go
+grep -q "event port refused" internal/airplay/mirror.go || { echo "event channel patch did not apply" >&2; exit 1; }
+
 # might rewrite entire thing
 go get -tool "golang.org/x/mobile/cmd/gobind@${GOMOBILE_VERSION}"
 gomobile bind -v -trimpath -ldflags="-buildid= -extldflags=-Wl,-z,max-page-size=16384" -target android -androidapi 26 -o $OUT_DIR/airplaylib.aar ./airplaylib/ # -overlay $(realpath ../overlay.json)

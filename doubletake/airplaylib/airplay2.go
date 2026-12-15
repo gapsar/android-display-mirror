@@ -24,10 +24,58 @@ func passwordRequiresPairing(info *airplay.ReceiverInfo) bool {
 	return info.RequiresPassword() && (info.RequiresPINPairing() || info.PrefersLegacyPairing())
 }
 
-func (s *Session) setupAirPlay2(ctx context.Context, client *airplay.AirPlayClient) (*airplay.ReceiverInfo, error) {
+// third-party receivers may only serve mirroring on their _raop port and answer everything on the _airplay port with an empty 200
+const defaultRaopPort = 5000
+
+func (s *Session) SetRaopPort(port int) {
+	s.mu.Lock()
+	s.raopPort = port
+	s.mu.Unlock()
+}
+
+func infoIsEmpty(info *airplay.ReceiverInfo) bool {
+	return info.Features == 0 && info.Model == "" && info.DeviceID == ""
+}
+
+// returns a client connected to the _raop port, or nil when that port is no better
+func (s *Session) _tryRaopPort(ctx context.Context, host string, port int) (*airplay.AirPlayClient, *airplay.ReceiverInfo) {
+	s.mu.Lock()
+	raop := s.raopPort
+	s.mu.Unlock()
+	if raop == 0 {
+		raop = defaultRaopPort
+	}
+	if raop == port {
+		return nil, nil
+	}
+	s.logf("[AIRPLAY2] port %d returned an empty /info, trying %d", port, raop)
+	client := airplay.NewAirPlayClient(host, raop)
+	if err := client.Connect(ctx); err != nil {
+		s.logf("[AIRPLAY2] port %d: %v", raop, err)
+		return nil, nil
+	}
+	info, err := client.GetInfo()
+	if err != nil || infoIsEmpty(info) {
+		s.logf("[AIRPLAY2] port %d is not usable either (%v)", raop, err)
+		client.Close()
+		return nil, nil
+	}
+	return client, info
+}
+
+func (s *Session) setupAirPlay2(ctx context.Context, client *airplay.AirPlayClient, host string, port int) (*airplay.AirPlayClient, *airplay.ReceiverInfo, error) {
 	info, err := client.GetInfo()
 	if err != nil {
-		return nil, s._setupFailed(client, "getinfo: ", err)
+		return nil, nil, s._setupFailed(client, "getinfo: ", err)
+	}
+	if infoIsEmpty(info) {
+		if alt, altInfo := s._tryRaopPort(ctx, host, port); alt != nil {
+			client.Close()
+			client, info = alt, altInfo
+			s.mu.Lock()
+			s.client = client
+			s.mu.Unlock()
+		}
 	}
 	s.logf("[AIRPLAY2] connected to: %s (model: %s)", info.Name, info.Model)
 	s.logf("[AIRPLAY2] features %#016x, statusFlags %#x", info.Features, info.StatusFlags)
@@ -47,17 +95,17 @@ func (s *Session) setupAirPlay2(ctx context.Context, client *airplay.AirPlayClie
 			// the failed pair-verify may have closed the connection
 			client.Close()
 			if err := client.Connect(ctx); err != nil {
-				return nil, s._setupFailed(client, "reconnect: ", err)
+				return nil, nil, s._setupFailed(client, "reconnect: ", err)
 			}
 			if _, err := client.GetInfo(); err != nil {
-				return nil, s._setupFailed(client, "getinfo after reconnect: ", err)
+				return nil, nil, s._setupFailed(client, "getinfo after reconnect: ", err)
 			}
 			if err := s._pair(ctx, client, info); err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 		}
 	} else if err := s._pair(ctx, client, info); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	s.logf("[AIRPLAY2] pairing complete")
 
@@ -65,14 +113,14 @@ func (s *Session) setupAirPlay2(ctx context.Context, client *airplay.AirPlayClie
 	if client.FpEkey == nil {
 		if err := client.FairPlaySetup(ctx); err != nil {
 			if !errors.Is(err, airplay.ErrFairPlayUnsupported) {
-				return nil, s._setupFailed(client, "fairplay setup: ", err)
+				return nil, nil, s._setupFailed(client, "fairplay setup: ", err)
 			}
 			s.logf("[AIRPLAY2] FairPlay SAP unsupported (%v); continuing with pair-verify DataStream setup", err)
 		} else {
 			s.logf("[AIRPLAY2] FairPlay setup complete")
 		}
 	}
-	return info, nil
+	return client, info, nil
 }
 
 // pairs on existing connection

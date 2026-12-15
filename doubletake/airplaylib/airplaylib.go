@@ -50,6 +50,8 @@ type Session struct {
 
 	streamWidth  int
 	streamHeight int
+
+	raopPort int
 }
 
 // encode resolution (receiver display when known), read by the Android side
@@ -136,10 +138,11 @@ func (s *Session) Connect(host string, port int, width int, height int, fps int)
 		if airplay.AirPlay1Mode {
 			width, height = clampAirPlay1(width, height)
 		} else {
-			info, err := s.setupAirPlay2(ctx, client)
+			paired, info, err := s.setupAirPlay2(ctx, client, host, port)
 			if err != nil {
 				return
 			}
+			client = paired
 			if rw, rh := info.DisplaySize(); rw > 0 && rh > 0 {
 				s.logf("[AIRPLAY] using receiver display %dx%d (caller requested %dx%d)", rw, rh, width, height)
 				width, height = rw, rh
