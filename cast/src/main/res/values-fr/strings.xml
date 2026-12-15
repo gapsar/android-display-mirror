@@ -12,6 +12,8 @@
     <string name="close">Fermer</string>
     <string name="ok">OK</string>
     <string name="cancel">Annuler</string>
+    <string name="smooth">Vidéo fluide</string>
+    <string name="smooth_desc">Ajoute un court délai qui masque les à-coups du Wi-Fi. Idéal pour les films ; à désactiver pour les jeux ou la navigation. Actif à la prochaine connexion.</string>
     <string name="light">Image allégée (480p)</string>
     <string name="light_desc">Moins nette, mais plus fluide si le Wi-Fi est faible. Actif à la prochaine connexion.</string>
     <string name="sound_note">Le son reste sur le téléphone ou son enceinte Bluetooth.</string>

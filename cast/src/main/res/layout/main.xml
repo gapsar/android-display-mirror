@@ -40,10 +40,24 @@
             android:text="@string/sound_note" />
 
         <Switch
-            android:id="@+id/light"
+            android:id="@+id/smooth"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="32dp"
+            android:minHeight="48dp"
+            android:text="@string/smooth"
+            android:textSize="16sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/smooth_desc" />
+
+        <Switch
+            android:id="@+id/light"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
             android:minHeight="48dp"
             android:text="@string/light"
             android:textSize="16sp" />

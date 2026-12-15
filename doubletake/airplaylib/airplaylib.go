@@ -54,6 +54,33 @@ type Session struct {
 
 	raopPort int
 	noAudio  bool
+
+	videoLead time.Duration
+}
+
+// how far in the future frames are scheduled when no audio is sent; the receiver uses it to absorb wifi jitter
+func (s *Session) SetVideoLeadMs(ms int) {
+	s.mu.Lock()
+	s.videoLead = time.Duration(ms) * time.Millisecond
+	s.mu.Unlock()
+}
+
+// SendFrame for a frame captured ageMs ago, so frames that queued behind a stall keep their original spacing
+func (s *Session) SendFrameAged(annexBData []byte, isKeyframe bool, ageMs int) {
+	s.mu.Lock()
+	m, lead := s.mirror, s.videoLead
+	s.mu.Unlock()
+	if m != nil && lead > 0 && !airplay.AirPlay1Mode {
+		m.SetVideoLead(max(lead-time.Duration(ageMs)*time.Millisecond, 5*time.Millisecond))
+	}
+	s.SendFrame(annexBData, isKeyframe)
+	// the pipe takes this delimiter only once the frame has been stamped and sent, so the next lead cannot apply to it
+	s.mu.Lock()
+	w := s.pipeW
+	s.mu.Unlock()
+	if w != nil && !airplay.AirPlay1Mode {
+		_, _ = w.Write(frameEnd[:len(frameEnd)/2])
+	}
 }
 
 // when disabled no audio is captured or sent, so sound stays on the phone (or its bluetooth output)
@@ -211,7 +238,12 @@ func (s *Session) Connect(host string, port int, width int, height int, fps int)
 		noAudio := s.noAudio
 		s.mu.Unlock()
 		if noAudio && !airplay.AirPlay1Mode {
-			mirror.SetVideoLead(10 * time.Millisecond)
+			s.mu.Lock()
+			if s.videoLead == 0 {
+				s.videoLead = 10 * time.Millisecond
+			}
+			mirror.SetVideoLead(s.videoLead)
+			s.mu.Unlock()
 		}
 
 		pipeR, pipeW := io.Pipe()

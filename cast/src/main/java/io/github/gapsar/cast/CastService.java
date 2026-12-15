@@ -51,6 +51,7 @@ public class CastService extends Service {
   private int port;
   private int raopPort;
   private boolean light;
+  private boolean smooth;
   private MediaProjection projection;
   private ScreenEncoder encoder;
   private WifiManager.WifiLock wifiLock;
@@ -68,7 +69,14 @@ public class CastService extends Service {
     return state;
   }
 
-  static void start(Context context, int code, Intent data, String host, int port, boolean light) {
+  static void start(
+      Context context,
+      int code,
+      Intent data,
+      String host,
+      int port,
+      boolean light,
+      boolean smooth) {
     context.startForegroundService(
         new Intent(context, CastService.class)
             .putExtra("code", code)
@@ -76,7 +84,8 @@ public class CastService extends Service {
             .putExtra("host", host)
             .putExtra("port", port)
             .putExtra("raop", Finder.raopPort(host))
-            .putExtra("light", light));
+            .putExtra("light", light)
+            .putExtra("smooth", smooth));
   }
 
   static void stop(Context context) {
@@ -104,6 +113,7 @@ public class CastService extends Service {
     port = intent.getIntExtra("port", 7000);
     raopPort = intent.getIntExtra("raop", 0);
     light = intent.getBooleanExtra("light", false);
+    smooth = intent.getBooleanExtra("smooth", true);
     retries = 0;
     Intent data = intent.getParcelableExtra("data");
     MediaProjectionManager manager =
@@ -150,6 +160,7 @@ public class CastService extends Service {
     events.session = session;
     current = session;
     session.setAudioEnabled(false);
+    session.setVideoLeadMs(smooth ? 150 : 10);
     if (raopPort > 0) session.setRaopPort(raopPort);
     // the receiver's own size wins unless this one is smaller
     session.connect(host, port, light ? 848 : 1920, light ? 480 : 1080, 30);
@@ -179,9 +190,9 @@ public class CastService extends Service {
   }
 
   // encoder thread
-  private void sendFrame(byte[] annexB, boolean keyframe) {
+  private void sendFrame(byte[] annexB, boolean keyframe, long ageMs) {
     Session session = live;
-    if (session != null) session.sendFrame(annexB, keyframe);
+    if (session != null) session.sendFrameAged(annexB, keyframe, ageMs);
   }
 
   private void onLost(Session session, String reason) {

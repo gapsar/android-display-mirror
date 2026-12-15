@@ -53,6 +53,7 @@ public class MainActivity extends Activity {
   private Button mainButton;
   private Button scanButton;
   private Switch light;
+  private Switch smooth;
   private boolean scanning;
   private Device pending;
   private int error;
@@ -67,6 +68,7 @@ public class MainActivity extends Activity {
     mainButton = findViewById(R.id.main_button);
     scanButton = findViewById(R.id.scan);
     light = findViewById(R.id.light);
+    smooth = findViewById(R.id.smooth);
 
     adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, devices);
     adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
@@ -80,6 +82,8 @@ public class MainActivity extends Activity {
 
     light.setChecked(prefs.getBoolean("light", false));
     light.setOnCheckedChangeListener((v, on) -> prefs.edit().putBoolean("light", on).apply());
+    smooth.setChecked(prefs.getBoolean("smooth", true));
+    smooth.setOnCheckedChangeListener((v, on) -> prefs.edit().putBoolean("smooth", on).apply());
     mainButton.setOnClickListener(v -> onMainButton());
     scanButton.setOnClickListener(v -> scan());
     findViewById(R.id.manual).setOnClickListener(v -> askAddress());
@@ -208,7 +212,8 @@ public class MainActivity extends Activity {
         .putString("host", device.host)
         .putInt("port", device.port)
         .apply();
-    CastService.start(this, result, data, device.host, device.port, light.isChecked());
+    CastService.start(
+        this, result, data, device.host, device.port, light.isChecked(), smooth.isChecked());
   }
 
   private void askAddress() {

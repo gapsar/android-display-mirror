@@ -12,6 +12,8 @@
     <string name="close">Close</string>
     <string name="ok">OK</string>
     <string name="cancel">Cancel</string>
+    <string name="smooth">Smooth video</string>
+    <string name="smooth_desc">Adds a short delay that hides Wi-Fi hiccups. Best for films; turn it off for games or browsing. Applies on the next connection.</string>
     <string name="light">Lighter picture (480p)</string>
     <string name="light_desc">Less sharp, but smoother on weak Wi-Fi. Applies on the next connection.</string>
     <string name="sound_note">Sound stays on the phone or its Bluetooth speaker.</string>

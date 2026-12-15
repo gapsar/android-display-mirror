@@ -10,31 +10,47 @@ import android.os.Bundle;
 import android.view.Surface;
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.util.Locale;
 
 // screen -> H.264; keeps running across reconnects because a projection allows only one display
 final class ScreenEncoder {
   interface Sink {
-    void onFrame(byte[] annexB, boolean keyframe);
+    // blocks while the network cannot keep up
+    void onFrame(byte[] annexB, boolean keyframe, long ageMs);
   }
 
   private static final int FPS = 30;
+  private static final int MIN_BITRATE = 800_000;
+  private static final long WINDOW_NS = 1_000_000_000L;
 
   private final MediaCodec codec;
   private final Surface surface;
   private final VirtualDisplay display;
   private final Sink sink;
   private final Thread thread;
+  private final int maxBitrate;
+  private int bitrate;
   private volatile boolean running = true;
+
+  // encoder thread only
+  private long windowStart;
+  private long windowBlocked;
+  private int goodWindows;
+  private long reportStart;
+  private long reportBytes;
+  private int reportFrames;
+  private long reportWorst;
 
   ScreenEncoder(MediaProjection projection, int width, int height, Sink sink) throws IOException {
     this.sink = sink;
     MediaFormat format =
         MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height);
-    format.setInteger(
-        MediaFormat.KEY_BIT_RATE,
-        height <= 480 ? 2_000_000 : height <= 720 ? 4_000_000 : 8_000_000);
+    maxBitrate = height <= 480 ? 2_000_000 : height <= 720 ? 4_000_000 : 8_000_000;
+    bitrate = maxBitrate * 3 / 4;
+    format.setInteger(MediaFormat.KEY_BIT_RATE, bitrate);
     format.setInteger(MediaFormat.KEY_FRAME_RATE, FPS);
-    format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 3);
+    // TCP never loses a frame, so regular keyframes only add bursts the wifi has to swallow
+    format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 60);
     format.setInteger(
         MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
     format.setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0);
@@ -45,6 +61,14 @@ final class ScreenEncoder {
     format.setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100_000);
 
     codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC);
+    if (codec
+        .getCodecInfo()
+        .getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC)
+        .getEncoderCapabilities()
+        .isBitrateModeSupported(MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR)) {
+      format.setInteger(
+          MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR);
+    }
     Surface input = null;
     VirtualDisplay virtual = null;
     try {
@@ -93,6 +117,49 @@ final class ScreenEncoder {
     display.release();
   }
 
+  // time spent waiting for the network tells whether the bitrate fits
+  private void adapt(long now, long blocked) {
+    windowBlocked += blocked;
+    if (windowStart == 0) windowStart = now;
+    if (now - windowStart < WINDOW_NS) return;
+    int next = bitrate;
+    if (windowBlocked > 150_000_000L) {
+      next = Math.max(MIN_BITRATE, bitrate * 7 / 10);
+      goodWindows = 0;
+    } else if (windowBlocked < 30_000_000L && ++goodWindows >= 5) {
+      next = Math.min(maxBitrate, bitrate + maxBitrate / 10);
+      goodWindows = 0;
+    }
+    windowStart = now;
+    windowBlocked = 0;
+    if (next == bitrate) return;
+    bitrate = next;
+    Bundle params = new Bundle();
+    params.putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, next);
+    codec.setParameters(params);
+  }
+
+  private void report(long now, long blocked, int bytes) {
+    if (reportStart == 0) reportStart = now;
+    reportFrames++;
+    reportBytes += bytes;
+    reportWorst = Math.max(reportWorst, blocked);
+    double seconds = (now - reportStart) / 1e9;
+    if (seconds < 10) return;
+    CastLog.add(
+        String.format(
+            Locale.US,
+            "%.0f fps, %.1f Mbps (limit %.1f), worst stall %d ms",
+            reportFrames / seconds,
+            reportBytes * 8 / seconds / 1e6,
+            bitrate / 1e6,
+            reportWorst / 1_000_000));
+    reportStart = now;
+    reportFrames = 0;
+    reportBytes = 0;
+    reportWorst = 0;
+  }
+
   private void loop() {
     MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
     byte[] config = new byte[0];
@@ -118,7 +185,13 @@ final class ScreenEncoder {
         System.arraycopy(config, 0, frame, 0, lead);
         buffer.get(frame, lead, info.size);
         codec.releaseOutputBuffer(index, false);
-        sink.onFrame(frame, key);
+        long before = System.nanoTime();
+        // surface frames carry the capture time on the same clock
+        long age = before / 1_000_000 - info.presentationTimeUs / 1000;
+        sink.onFrame(frame, key, age >= 0 && age < 10_000 ? age : 0);
+        long now = System.nanoTime();
+        adapt(now, now - before);
+        report(now, now - before, frame.length);
       }
     } catch (IllegalStateException e) {
       if (running) CastLog.add("encoder stopped: " + e);
