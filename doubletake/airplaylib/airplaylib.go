@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"sync"
 	"time"
 
@@ -83,6 +84,16 @@ func clampAirPlay1(w, h int) (int, int) {
 	return w &^ 1, h &^ 1
 }
 
+// protocol milestones only: no per-frame lines, no key material
+func debugLineForUI(msg string) bool {
+	for _, p := range []string{"[EVENT]", "[DATA-READ]", "[SETUP] audio stream response", "[SETUP] video stream response", "[SETUP] data channel", "[SETUP] receiver", "[SETUP] audio stream", "[TEARDOWN]"} {
+		if strings.HasPrefix(msg, p) && !strings.Contains(msg, "shk") {
+			return true
+		}
+	}
+	return false
+}
+
 func NewSession(handler EventHandler) *Session {
 	return &Session{handler: handler}
 }
@@ -122,6 +133,11 @@ func (s *Session) Connect(host string, port int, width int, height int, fps int)
 		s.mu.Unlock()
 
 		airplay.DebugMode = true
+		airplay.DebugHook = func(msg string) {
+			if debugLineForUI(msg) {
+				s.handler.OnLog(msg)
+			}
+		}
 		// cmd/doubletake default; 1ms library default gives Apple no jitter budget
 		airplay.SetTargetLatency(100 * time.Millisecond)
 		client := airplay.NewAirPlayClient(host, port)

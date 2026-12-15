@@ -31,9 +31,13 @@ sed -i 's|deriveStreamMasterKey(c.fpAesKey, sharedSecret(c.PairKeys), c.encrypte
 sed -i 's|if c.encrypted \&\& len(sharedSecret(c.PairKeys)) > 0 {|if len(sharedSecret(c.PairKeys)) > 0 {|' internal/airplay/fairplay.go
 sed -i 's|return fmt.Errorf("SETUP response omitted eventPort")|if !modernControlSetup { dbg("[EVENT] receiver omitted eventPort, continuing without event channel"); return nil }\n\t\treturn fmt.Errorf("SETUP response omitted eventPort")|' internal/airplay/mirror.go
 
-# some legacy receivers advertise an eventPort that nothing listens on; the event channel is optional for them
-sed -i 's|return fmt.Errorf("connect receiver event channel: %w", err)|if !modernControlSetup { dbg("[EVENT] event port refused (%v), continuing without event channel", err); receiverEventPort = -1; return nil }\n\t\t\treturn fmt.Errorf("connect receiver event channel: %w", err)|' internal/airplay/mirror.go
-grep -q "event port refused" internal/airplay/mirror.go || { echo "event channel patch did not apply" >&2; exit 1; }
+# some legacy receivers advertise an eventPort that nothing listens on (in either SETUP response); the event channel is optional for them
+sed -i 's|return fmt.Errorf("connect receiver event channel: %w", err)|if !modernControlSetup { dbg("[EVENT] audio event port refused (%v), continuing without event channel", err); receiverEventPort = -1; return nil }\n\t\t\treturn fmt.Errorf("connect receiver event channel: %w", err)|' internal/airplay/mirror.go
+sed -i 's|return nil, fmt.Errorf("connect receiver event channel: %w", err)|if modernControlSetup { return nil, fmt.Errorf("connect receiver event channel: %w", err) }\n\t\t\tdbg("[EVENT] video event port refused (%v), continuing without event channel", err)|' internal/airplay/mirror.go
+[ "$(grep -c "event port refused" internal/airplay/mirror.go)" = 2 ] || { echo "event channel patch did not apply" >&2; exit 1; }
+
+# surface SETUP responses and channel state in the app's log screen
+sed -i 's|^func dbg(format string, args ...interface{}) {|// DebugHook also receives every debug line.\nvar DebugHook func(string)\n\nfunc dbg(format string, args ...interface{}) {\n\tif DebugHook != nil {\n\t\tDebugHook(fmt.Sprintf(format, args...))\n\t}|; s|^import "log"|import (\n\t"fmt"\n\t"log"\n)|' internal/airplay/debug.go
 
 # might rewrite entire thing
 go get -tool "golang.org/x/mobile/cmd/gobind@${GOMOBILE_VERSION}"
