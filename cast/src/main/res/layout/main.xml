@@ -40,6 +40,67 @@
             android:text="@string/sound_note" />
 
         <Switch
+            android:id="@+id/mic"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="32dp"
+            android:minHeight="48dp"
+            android:text="@string/mic"
+            android:textSize="16sp" />
+
+        <TextView
+            android:id="@+id/mic_status"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minLines="2"
+            android:text="@string/mic_desc" />
+
+        <ProgressBar
+            android:id="@+id/mic_level"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:max="100"
+            android:paddingHorizontal="16dp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="@string/mic_gate" />
+
+        <SeekBar
+            android:id="@+id/mic_gate"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="@string/mic_volume" />
+
+        <SeekBar
+            android:id="@+id/mic_volume"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="@string/mic_reverb" />
+
+        <SeekBar
+            android:id="@+id/mic_reverb"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp" />
+
+        <Switch
             android:id="@+id/smooth"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

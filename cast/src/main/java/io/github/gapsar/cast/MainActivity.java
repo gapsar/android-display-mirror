@@ -12,10 +12,14 @@ import android.media.projection.MediaProjectionConfig;
 import android.media.projection.MediaProjectionManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.View;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.ProgressBar;
+import android.widget.SeekBar;
 import android.widget.Spinner;
 import android.widget.Switch;
 import android.widget.TextView;
@@ -26,6 +30,7 @@ import java.util.List;
 public class MainActivity extends Activity {
   private static final int REQUEST_CAPTURE = 1;
   private static final int REQUEST_NOTIFICATIONS = 2;
+  private static final int REQUEST_MIC = 3;
   private static final int DEFAULT_PORT = 7000;
 
   private static final class Device {
@@ -54,6 +59,14 @@ public class MainActivity extends Activity {
   private Button scanButton;
   private Switch light;
   private Switch smooth;
+  private Switch mic;
+  private TextView micStatus;
+  private ProgressBar micLevel;
+  private SeekBar micVolume;
+  private SeekBar micReverb;
+  private SeekBar micGate;
+  private final Handler handler = new Handler(Looper.getMainLooper());
+  private final Runnable micTicker = this::tickMic;
   private boolean scanning;
   private Device pending;
   private int error;
@@ -84,6 +97,7 @@ public class MainActivity extends Activity {
     light.setOnCheckedChangeListener((v, on) -> prefs.edit().putBoolean("light", on).apply());
     smooth.setChecked(prefs.getBoolean("smooth", true));
     smooth.setOnCheckedChangeListener((v, on) -> prefs.edit().putBoolean("smooth", on).apply());
+    setUpMic();
     mainButton.setOnClickListener(v -> onMainButton());
     scanButton.setOnClickListener(v -> scan());
     findViewById(R.id.manual).setOnClickListener(v -> askAddress());
@@ -106,11 +120,15 @@ public class MainActivity extends Activity {
           error = errorRes;
           show(state);
         });
+    MicService.setListener(this::refreshMic);
+    refreshMic();
   }
 
   @Override
   protected void onStop() {
     CastService.setListener(null);
+    MicService.setListener(null);
+    handler.removeCallbacks(micTicker);
     super.onStop();
   }
 
@@ -136,6 +154,82 @@ public class MainActivity extends Activity {
     spinner.setEnabled(idle);
     spinner.setVisibility(devices.isEmpty() ? View.GONE : View.VISIBLE);
     scanButton.setEnabled(idle && !scanning);
+  }
+
+  private void setUpMic() {
+    mic = findViewById(R.id.mic);
+    micStatus = findViewById(R.id.mic_status);
+    micLevel = findViewById(R.id.mic_level);
+    micVolume = slider(R.id.mic_volume, "mic_volume", 60);
+    micReverb = slider(R.id.mic_reverb, "mic_reverb", 25);
+    micGate = slider(R.id.mic_gate, "mic_gate", 40);
+    sendMicSettings();
+    // a click only comes from the user, unlike a checked change
+    mic.setOnClickListener(
+        v -> {
+          if (!mic.isChecked()) {
+            MicService.stop(this);
+          } else if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+              == PackageManager.PERMISSION_GRANTED) {
+            MicService.start(this);
+          } else {
+            mic.setChecked(false);
+            requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, REQUEST_MIC);
+          }
+        });
+  }
+
+  private SeekBar slider(int id, String key, int initial) {
+    SeekBar bar = findViewById(id);
+    bar.setMax(100);
+    bar.setProgress(prefs.getInt(key, initial));
+    bar.setOnSeekBarChangeListener(
+        new SeekBar.OnSeekBarChangeListener() {
+          @Override
+          public void onProgressChanged(SeekBar b, int value, boolean fromUser) {
+            if (fromUser) sendMicSettings();
+          }
+
+          @Override
+          public void onStartTrackingTouch(SeekBar b) {}
+
+          @Override
+          public void onStopTrackingTouch(SeekBar b) {
+            prefs.edit().putInt(key, b.getProgress()).apply();
+          }
+        });
+    return bar;
+  }
+
+  private void sendMicSettings() {
+    if (micVolume == null || micReverb == null || micGate == null) return;
+    MicService.set(micVolume.getProgress(), micReverb.getProgress(), micGate.getProgress());
+  }
+
+  private void refreshMic() {
+    mic.setChecked(MicService.isOn());
+    handler.removeCallbacks(micTicker);
+    tickMic();
+  }
+
+  private void tickMic() {
+    micLevel.setProgress(MicService.levelPercent());
+    if (!MicService.isOn()) micStatus.setText(R.string.mic_desc);
+    else if (MicService.isOnPhoneSpeaker()) micStatus.setText(R.string.mic_no_speaker);
+    else if (MicService.turnedDown()) micStatus.setText(R.string.mic_turned_down);
+    else micStatus.setText(R.string.mic_on);
+    if (MicService.isOn()) handler.postDelayed(micTicker, 80);
+  }
+
+  @Override
+  public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
+    super.onRequestPermissionsResult(request, permissions, results);
+    if (request != REQUEST_MIC) return;
+    if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) {
+      MicService.start(this);
+    } else {
+      Toast.makeText(this, R.string.mic_denied, Toast.LENGTH_LONG).show();
+    }
   }
 
   private void refresh() {

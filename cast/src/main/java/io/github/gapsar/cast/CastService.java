@@ -160,7 +160,7 @@ public class CastService extends Service {
     events.session = session;
     current = session;
     session.setAudioEnabled(false);
-    session.setVideoLeadMs(smooth ? 150 : 10);
+    session.setVideoLeadMs(smooth ? 60 : 10);
     if (raopPort > 0) session.setRaopPort(raopPort);
     // the receiver's own size wins unless this one is smaller
     session.connect(host, port, light ? 848 : 1920, light ? 480 : 1080, 30);

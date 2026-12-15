@@ -28,4 +28,13 @@
     <string name="err_pin">This receiver asks for a code, which this app does not support.</string>
     <string name="err_capture">Android refused the screen capture.</string>
     <string name="channel">Casting</string>
+    <string name="mic">Karaoke mic</string>
+    <string name="mic_on">Mic is on</string>
+    <string name="mic_desc">Play the song in any app, then sing into the phone. Your voice joins it on the speaker.</string>
+    <string name="mic_no_speaker">Voice muted: connect a Bluetooth or wired speaker first.</string>
+    <string name="mic_turned_down">Turned down to stop howling. Move away from the speaker, then turn the mic off and on.</string>
+    <string name="mic_gate">Ignore background: set it just above the bar when you are not singing</string>
+    <string name="mic_volume">Voice volume</string>
+    <string name="mic_reverb">Reverb</string>
+    <string name="mic_denied">The karaoke mic needs the microphone permission.</string>
 </resources>

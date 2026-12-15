@@ -28,4 +28,13 @@
     <string name="err_pin">Ce récepteur demande un code, ce que cette application ne gère pas.</string>
     <string name="err_capture">Android a refusé la capture d\'écran.</string>
     <string name="channel">Diffusion</string>
+    <string name="mic">Micro karaoké</string>
+    <string name="mic_on">Micro activé</string>
+    <string name="mic_desc">Lancez la chanson dans n\'importe quelle application, puis chantez dans le téléphone. Votre voix s\'ajoute sur l\'enceinte.</string>
+    <string name="mic_no_speaker">Voix coupée : connectez d\'abord une enceinte Bluetooth ou filaire.</string>
+    <string name="mic_turned_down">Volume baissé pour arrêter le larsen. Éloignez-vous de l\'enceinte, puis coupez et rallumez le micro.</string>
+    <string name="mic_gate">Ignorer le fond : réglez juste au-dessus de la barre quand vous ne chantez pas</string>
+    <string name="mic_volume">Volume de la voix</string>
+    <string name="mic_reverb">Réverbération</string>
+    <string name="mic_denied">Le micro karaoké a besoin de l\'autorisation du microphone.</string>
 </resources>
