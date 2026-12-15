@@ -167,81 +167,100 @@ public class AirPlayService {
     State.log("AirPlay: scanning for devices...");
     new Thread(
             () -> {
+              List<JmDNS> scanners = new ArrayList<>();
               try {
-                InetAddress addr = _getWifiAddress();
-                if (addr == null) {
+                // the receiver can be on the wifi network or on this phone's own hotspot
+                List<InetAddress> addrs = _getLocalAddresses();
+                if (addrs.isEmpty()) {
                   State.log("AirPlay: no network address found");
                   return;
                 }
-                JmDNS jmdns = JmDNS.create(addr);
-                jmdns.addServiceListener(
-                    "_airplay._tcp.local.",
-                    new ServiceListener() {
-                      @Override
-                      public void serviceAdded(ServiceEvent event) {
-                        jmdns.requestServiceInfo(event.getType(), event.getName(), 3000);
-                      }
-
-                      @Override
-                      public void serviceResolved(ServiceEvent event) {
-                        String name = event.getName();
-                        int port = event.getInfo().getPort();
-                        String ip = null;
-                        for (InetAddress a : event.getInfo().getInetAddresses()) {
-                          if (a instanceof java.net.Inet4Address) {
-                            ip = a.getHostAddress();
-                            break;
-                          }
-                        }
-                        if (ip == null) return;
-                        String key = ip + ":" + port;
-                        for (AirPlayDevice d : devices) {
-                          if ((d.ip + ":" + d.port).equals(key)) return;
-                        }
-                        AirPlayDevice dev = new AirPlayDevice(name, ip, port);
-                        devices.add(dev);
-                        State.log("AirPlay: found " + name + " at " + ip + ":" + port);
-                        final String devIp = ip;
-                        mainHandler.post(
-                            () -> {
-                              if (listener != null) listener.onDeviceFound(name, devIp, port);
-                            });
-                      }
-
-                      @Override
-                      public void serviceRemoved(ServiceEvent event) {}
-                    });
-
-                // mirroring may live on a different port than _airplay advertises
-                jmdns.addServiceListener(
-                    "_raop._tcp.local.",
-                    new ServiceListener() {
-                      @Override
-                      public void serviceAdded(ServiceEvent event) {
-                        jmdns.requestServiceInfo(event.getType(), event.getName(), 3000);
-                      }
-
-                      @Override
-                      public void serviceResolved(ServiceEvent event) {
-                        for (InetAddress a : event.getInfo().getInetAddresses()) {
-                          if (a instanceof java.net.Inet4Address) {
-                            raopPorts.put(a.getHostAddress(), event.getInfo().getPort());
-                          }
-                        }
-                      }
-
-                      @Override
-                      public void serviceRemoved(ServiceEvent event) {}
-                    });
-
+                for (InetAddress addr : addrs) {
+                  try {
+                    JmDNS jmdns = JmDNS.create(addr);
+                    scanners.add(jmdns);
+                    _addListeners(jmdns);
+                    State.log("AirPlay: scanning from " + addr.getHostAddress());
+                  } catch (java.io.IOException e) {
+                    State.log("AirPlay: cannot scan from " + addr.getHostAddress() + ": " + e);
+                  }
+                }
                 Thread.sleep(5000);
-                jmdns.close();
               } catch (Exception e) {
                 Log.e(TAG, "discover failed", e);
                 State.log("AirPlay discover error: " + e.getMessage());
+              } finally {
+                for (JmDNS jmdns : scanners) {
+                  try {
+                    jmdns.close();
+                  } catch (java.io.IOException ignored) {
+                  }
+                }
               }
             })
         .start();
+  }
+
+  private void _addListeners(JmDNS jmdns) {
+    jmdns.addServiceListener(
+        "_airplay._tcp.local.",
+        new ServiceListener() {
+          @Override
+          public void serviceAdded(ServiceEvent event) {
+            jmdns.requestServiceInfo(event.getType(), event.getName(), 3000);
+          }
+
+          @Override
+          public void serviceResolved(ServiceEvent event) {
+            String name = event.getName();
+            int port = event.getInfo().getPort();
+            String ip = null;
+            for (InetAddress a : event.getInfo().getInetAddresses()) {
+              if (a instanceof java.net.Inet4Address) {
+                ip = a.getHostAddress();
+                break;
+              }
+            }
+            if (ip == null) return;
+            String key = ip + ":" + port;
+            for (AirPlayDevice d : devices) {
+              if ((d.ip + ":" + d.port).equals(key)) return;
+            }
+            AirPlayDevice dev = new AirPlayDevice(name, ip, port);
+            devices.add(dev);
+            State.log("AirPlay: found " + name + " at " + ip + ":" + port);
+            final String devIp = ip;
+            mainHandler.post(
+                () -> {
+                  if (listener != null) listener.onDeviceFound(name, devIp, port);
+                });
+          }
+
+          @Override
+          public void serviceRemoved(ServiceEvent event) {}
+        });
+
+    // mirroring may live on a different port than _airplay advertises
+    jmdns.addServiceListener(
+        "_raop._tcp.local.",
+        new ServiceListener() {
+          @Override
+          public void serviceAdded(ServiceEvent event) {
+            jmdns.requestServiceInfo(event.getType(), event.getName(), 3000);
+          }
+
+          @Override
+          public void serviceResolved(ServiceEvent event) {
+            for (InetAddress a : event.getInfo().getInetAddresses()) {
+              if (a instanceof java.net.Inet4Address) {
+                raopPorts.put(a.getHostAddress(), event.getInfo().getPort());
+              }
+            }
+          }
+
+          @Override
+          public void serviceRemoved(ServiceEvent event) {}
+        });
   }
 
   // step 1: User hits connect → start AirPlay handshake (no projection yet)
@@ -350,23 +369,28 @@ public class AirPlayService {
     }
   }
 
-  private static InetAddress _getWifiAddress() {
+  private static List<InetAddress> _getLocalAddresses() {
+    List<InetAddress> out = new ArrayList<>();
     try {
       Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
       while (interfaces.hasMoreElements()) {
         NetworkInterface ni = interfaces.nextElement();
-        if (!ni.isUp() || ni.isLoopback() || ni.isVirtual()) continue;
+        // point-to-point covers mobile data and vpn
+        if (!ni.isUp() || ni.isLoopback() || ni.isPointToPoint() || !ni.supportsMulticast()) {
+          continue;
+        }
+        if (ni.getName().startsWith("rmnet") || ni.getName().startsWith("dummy")) continue;
         Enumeration<InetAddress> addrs = ni.getInetAddresses();
         while (addrs.hasMoreElements()) {
           InetAddress a = addrs.nextElement();
           if (!a.isLoopbackAddress() && a instanceof java.net.Inet4Address) {
-            return a;
+            out.add(a);
           }
         }
       }
     } catch (Exception e) {
-      Log.e(TAG, "getWifiAddress", e);
+      Log.e(TAG, "getLocalAddresses", e);
     }
-    return null;
+    return out;
   }
 }
