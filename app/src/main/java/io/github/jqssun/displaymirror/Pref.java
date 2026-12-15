@@ -33,6 +33,7 @@ public class Pref {
 
   // airplay
   public static final String KEY_AIRPLAY1_MODE = "airplay1_mode";
+  public static final String KEY_AIRPLAY_AUDIO = "airplay_audio";
   public static final String KEY_AIRPLAY_WIDTH = "airplay_width";
   public static final String KEY_AIRPLAY_HEIGHT = "airplay_height";
   public static final String KEY_AIRPLAY_REFRESH_RATE = "airplay_refresh_rate";
@@ -137,6 +138,10 @@ public class Pref {
 
   public static boolean getAirPlay1Mode() {
     return getBoolean(KEY_AIRPLAY1_MODE, false);
+  }
+
+  public static boolean getAirPlayAudio() {
+    return getBoolean(KEY_AIRPLAY_AUDIO, false);
   }
 
   public static int getAirPlayWidth() {

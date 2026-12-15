@@ -23,9 +23,20 @@ jobs:
         with:
           go-version: "1.25.10"
 
+      # keeps one signing key across runs so new builds install over old ones
+      - uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: debug-keystore
+
       - name: Build
         run: |
           chmod +x ./build.sh ./gradlew
+          mkdir -p ~/.android
+          [ -f ~/.android/debug.keystore ] || keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          # arm64 only: every recent phone, and a much shorter native build
+          sed -i 's/abiFilters .*/abiFilters "arm64-v8a"/' app/build.gradle
+          sed -i 's/-target android /-target android\/arm64 /' build.sh
           ./build.sh
           ./gradlew assembleDebug --stacktrace
 

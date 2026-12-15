@@ -273,6 +273,7 @@ public class AirPlayService {
     _ensureSession();
     Integer raopPort = raopPorts.get(host);
     if (raopPort != null) session.setRaopPort(raopPort);
+    session.setAudioEnabled(Pref.getAirPlayAudio());
     session.connect(host, port, pendingWidth, pendingHeight, pendingFps);
   }
 

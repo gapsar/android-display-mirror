@@ -53,7 +53,19 @@ type Session struct {
 	streamHeight int
 
 	raopPort int
+	noAudio  bool
 }
+
+// when disabled no audio is captured or sent, so sound stays on the phone (or its bluetooth output)
+func (s *Session) SetAudioEnabled(enabled bool) {
+	s.mu.Lock()
+	s.noAudio = !enabled
+	s.mu.Unlock()
+}
+
+// the h264 parser only releases a NAL once the next start code arrives, which holds every frame back until the following one
+// two access unit delimiters close the frame right away
+var frameEnd = []byte{0, 0, 0, 1, 0x09, 0xf0, 0, 0, 0, 1, 0x09, 0xf0}
 
 // encode resolution (receiver display when known), read by the Android side
 func (s *Session) StreamWidth() int {
@@ -159,7 +171,8 @@ func (s *Session) Connect(host string, port int, width int, height int, fps int)
 				return
 			}
 			client = paired
-			if rw, rh := info.DisplaySize(); rw > 0 && rh > 0 {
+			// legacy receivers take any size up to their display, so a smaller output setting is honored
+			if rw, rh := info.DisplaySize(); rw > 0 && rh > 0 && !(info.PrefersLegacyPairing() && width > 0 && height > 0 && width < rw && height < rh) {
 				s.logf("[AIRPLAY] using receiver display %dx%d (caller requested %dx%d)", rw, rh, width, height)
 				width, height = rw, rh
 			}
@@ -194,6 +207,13 @@ func (s *Session) Connect(host string, port int, width int, height int, fps int)
 		}
 		s.logf("[AIRPLAY] mirror session ready, data port=%d", mirror.DataPort)
 
+		s.mu.Lock()
+		noAudio := s.noAudio
+		s.mu.Unlock()
+		if noAudio && !airplay.AirPlay1Mode {
+			mirror.SetVideoLead(10 * time.Millisecond)
+		}
+
 		pipeR, pipeW := io.Pipe()
 
 		s.mu.Lock()
@@ -218,7 +238,9 @@ func (s *Session) Connect(host string, port int, width int, height int, fps int)
 		}()
 
 		// StreamAudio reads only after first video frame, so this pipe backpressures until then
-		if mirror.HasAudio() {
+		if noAudio {
+			s.logf("[AIRPLAY] audio streaming is off")
+		} else if mirror.HasAudio() {
 			capture, audioW := airplay.NewPipeAudioCapture()
 			s.mu.Lock()
 			s.audioCapture = capture
@@ -306,7 +328,7 @@ func (s *Session) SendFrame(annexBData []byte, isKeyframe bool) {
 		return
 	}
 	// AirPlay 2: StreamFrames on the reader side does NAL parsing, AVCC wrapping, codec-frame packetization and ChaCha20 encryption, so the sender just dumps raw Annex-B into the pipe
-	if _, err := w.Write(annexBData); err != nil {
+	if _, err := w.Write(append(annexBData[:len(annexBData):len(annexBData)], frameEnd...)); err != nil {
 		s.logf("[AIRPLAY] pipe write error: %v", err)
 	}
 }

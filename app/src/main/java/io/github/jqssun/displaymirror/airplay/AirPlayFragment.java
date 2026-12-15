@@ -69,6 +69,10 @@ public class AirPlayFragment extends Fragment {
           Pref.getPreferences().edit().putBoolean(Pref.KEY_AIRPLAY1_MODE, c).apply();
           airplaylib.Airplaylib.setAirPlay1Mode(c);
         });
+    MaterialSwitch audioSwitch = view.findViewById(R.id.airplay_audio_switch);
+    audioSwitch.setChecked(Pref.getAirPlayAudio());
+    audioSwitch.setOnCheckedChangeListener(
+        (b, c) -> Pref.getPreferences().edit().putBoolean(Pref.KEY_AIRPLAY_AUDIO, c).apply());
     manageDisplayBtn.setOnClickListener(
         v ->
             ((MainActivity) requireActivity())
