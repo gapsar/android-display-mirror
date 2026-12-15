@@ -1,0 +1,35 @@
+plugins {
+    alias(libs.plugins.android.application)
+}
+
+// AirPlay mirroring only: no Sunshine, DisplayLink or Shizuku, no native code besides airplaylib
+android {
+    namespace = 'io.github.gapsar.cast'
+    compileSdk = 37
+
+    defaultConfig {
+        applicationId = "io.github.gapsar.cast"
+        minSdk = 29
+        targetSdk = 34
+        versionCode = 1
+        versionName = "1.0"
+        ndk {
+            abiFilters "arm64-v8a"
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_11
+        targetCompatibility = JavaVersion.VERSION_11
+    }
+
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
+    }
+}
+
+dependencies {
+    implementation files('../app/libs/airplaylib.aar')
+    implementation 'org.jmdns:jmdns:3.6.3'
+}

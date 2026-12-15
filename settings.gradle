@@ -23,3 +23,5 @@ dependencyResolutionManagement {
 rootProject.name = 'Connect Screen Mirror'
 include ':app'
 include ':hidden-api-stub'
+
+include ':cast'

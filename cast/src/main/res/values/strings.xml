@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Projector Cast</string>
+    <string name="start">Start casting</string>
+    <string name="stop">Stop</string>
+    <string name="scan">Search again</string>
+    <string name="manual">Enter address</string>
+    <string name="manual_hint">192.168.1.20 or 192.168.1.20:5000</string>
+    <string name="manual_bad">That address is not valid</string>
+    <string name="log">Log</string>
+    <string name="copy">Copy</string>
+    <string name="close">Close</string>
+    <string name="ok">OK</string>
+    <string name="cancel">Cancel</string>
+    <string name="light">Lighter picture (480p)</string>
+    <string name="light_desc">Less sharp, but smoother on weak Wi-Fi. Applies on the next connection.</string>
+    <string name="sound_note">Sound stays on the phone or its Bluetooth speaker.</string>
+    <string name="state_searching">Searching…</string>
+    <string name="state_none">No projector found. Open castIOS on it, then search again.</string>
+    <string name="state_ready">Ready</string>
+    <string name="state_connecting">Connecting…</string>
+    <string name="state_casting">Casting</string>
+    <string name="state_reconnecting">Connection lost, reconnecting…</string>
+    <string name="err_connect">Could not connect. Is castIOS open on the projector?</string>
+    <string name="err_lost">The projector stopped responding.</string>
+    <string name="err_pin">This receiver asks for a code, which this app does not support.</string>
+    <string name="err_capture">Android refused the screen capture.</string>
+    <string name="channel">Casting</string>
+</resources>

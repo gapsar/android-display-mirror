@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Projector Cast</string>
+    <string name="start">Diffuser l\'écran</string>
+    <string name="stop">Arrêter</string>
+    <string name="scan">Rechercher</string>
+    <string name="manual">Saisir l\'adresse</string>
+    <string name="manual_hint">192.168.1.20 ou 192.168.1.20:5000</string>
+    <string name="manual_bad">Cette adresse n\'est pas valide</string>
+    <string name="log">Journal</string>
+    <string name="copy">Copier</string>
+    <string name="close">Fermer</string>
+    <string name="ok">OK</string>
+    <string name="cancel">Annuler</string>
+    <string name="light">Image allégée (480p)</string>
+    <string name="light_desc">Moins nette, mais plus fluide si le Wi-Fi est faible. Actif à la prochaine connexion.</string>
+    <string name="sound_note">Le son reste sur le téléphone ou son enceinte Bluetooth.</string>
+    <string name="state_searching">Recherche…</string>
+    <string name="state_none">Aucun projecteur trouvé. Ouvrez castIOS dessus, puis relancez la recherche.</string>
+    <string name="state_ready">Prêt</string>
+    <string name="state_connecting">Connexion…</string>
+    <string name="state_casting">Diffusion en cours</string>
+    <string name="state_reconnecting">Connexion perdue, reconnexion…</string>
+    <string name="err_connect">Connexion impossible. castIOS est-il ouvert sur le projecteur ?</string>
+    <string name="err_lost">Le projecteur ne répond plus.</string>
+    <string name="err_pin">Ce récepteur demande un code, ce que cette application ne gère pas.</string>
+    <string name="err_capture">Android a refusé la capture d\'écran.</string>
+    <string name="channel">Diffusion</string>
+</resources>
