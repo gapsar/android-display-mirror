@@ -12,8 +12,55 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.Locale;
 
-// screen -> H.264; keeps running across reconnects because a projection allows only one display
+// picture -> H.264; keeps running across reconnects because a projection allows only one display
 final class ScreenEncoder {
+  // what draws into the encoder: the mirrored phone screen or the mapping renderer
+  interface Source {
+    void attach(Surface input, int width, int height) throws IOException;
+
+    // a still picture produces no new frame by itself
+    void kick();
+
+    void release();
+  }
+
+  static final class Mirror implements Source {
+    private final MediaProjection projection;
+    private VirtualDisplay display;
+    private Surface input;
+
+    Mirror(MediaProjection projection) {
+      this.projection = projection;
+    }
+
+    @Override
+    public void attach(Surface surface, int width, int height) throws IOException {
+      input = surface;
+      display =
+          projection.createVirtualDisplay(
+              "Projector Cast",
+              width,
+              height,
+              160,
+              DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+              surface,
+              null,
+              null);
+      if (display == null) throw new IOException("no virtual display");
+    }
+
+    @Override
+    public void kick() {
+      display.setSurface(null);
+      display.setSurface(input);
+    }
+
+    @Override
+    public void release() {
+      if (display != null) display.release();
+    }
+  }
+
   interface Sink {
     // blocks while the network cannot keep up
     void onFrame(byte[] annexB, boolean keyframe, long ageMs);
@@ -25,7 +72,7 @@ final class ScreenEncoder {
 
   private final MediaCodec codec;
   private final Surface surface;
-  private final VirtualDisplay display;
+  private final Source source;
   private final Sink sink;
   private final Thread thread;
   private final int maxBitrate;
@@ -41,7 +88,7 @@ final class ScreenEncoder {
   private int reportFrames;
   private long reportWorst;
 
-  ScreenEncoder(MediaProjection projection, int width, int height, Sink sink) throws IOException {
+  ScreenEncoder(Source source, int width, int height, Sink sink) throws IOException {
     this.sink = sink;
     MediaFormat format =
         MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height);
@@ -70,29 +117,19 @@ final class ScreenEncoder {
           MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR);
     }
     Surface input = null;
-    VirtualDisplay virtual = null;
     try {
       codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
       input = codec.createInputSurface();
       codec.start();
-      virtual =
-          projection.createVirtualDisplay(
-              "Projector Cast",
-              width,
-              height,
-              160,
-              DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-              input,
-              null,
-              null);
-      if (virtual == null) throw new IOException("no virtual display");
+      source.attach(input, width, height);
     } catch (RuntimeException | IOException e) {
+      source.release();
       if (input != null) input.release();
       codec.release();
       throw e;
     }
     surface = input;
-    display = virtual;
+    this.source = source;
     thread = new Thread(this::loop, "encoder");
     thread.start();
     CastLog.add("encoding " + width + "x" + height);
@@ -104,8 +141,7 @@ final class ScreenEncoder {
       Bundle params = new Bundle();
       params.putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0);
       codec.setParameters(params);
-      display.setSurface(null);
-      display.setSurface(surface);
+      source.kick();
     } catch (IllegalStateException e) {
       CastLog.add("restartStream: " + e);
     }
@@ -113,8 +149,9 @@ final class ScreenEncoder {
 
   // the encode thread owns the codec teardown so it never reads from a released codec
   void stop() {
+    // the source stops drawing first, while the encoder still drains, so it cannot stall on a full queue
+    source.release();
     running = false;
-    display.release();
   }
 
   // time spent waiting for the network tells whether the bitrate fits

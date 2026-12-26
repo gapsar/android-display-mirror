@@ -15,6 +15,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.View;
+import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
@@ -102,6 +103,18 @@ public class MainActivity extends Activity {
     scanButton.setOnClickListener(v -> scan());
     findViewById(R.id.manual).setOnClickListener(v -> askAddress());
     findViewById(R.id.log).setOnClickListener(v -> showLog());
+    findViewById(R.id.open_mapping)
+        .setOnClickListener(v -> startActivity(new Intent(this, MappingActivity.class)));
+    spinner.setOnItemSelectedListener(
+        new AdapterView.OnItemSelectedListener() {
+          @Override
+          public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+            remember(devices.get(position));
+          }
+
+          @Override
+          public void onNothingSelected(AdapterView<?> parent) {}
+        });
 
     if (Build.VERSION.SDK_INT >= 33
         && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
@@ -300,14 +313,18 @@ public class MainActivity extends Activity {
     if (request != REQUEST_CAPTURE || result != RESULT_OK || data == null) return;
     Device device = pending != null ? pending : (Device) spinner.getSelectedItem();
     if (device == null) return;
+    remember(device);
+    CastService.start(
+        this, result, data, device.host, device.port, light.isChecked(), smooth.isChecked());
+  }
+
+  private void remember(Device device) {
     prefs
         .edit()
         .putString("name", device.name)
         .putString("host", device.host)
         .putInt("port", device.port)
         .apply();
-    CastService.start(
-        this, result, data, device.host, device.port, light.isChecked(), smooth.isChecked());
   }
 
   private void askAddress() {

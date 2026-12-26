@@ -37,4 +37,23 @@
     <string name="mic_volume">Volume de la voix</string>
     <string name="mic_reverb">Réverbération</string>
     <string name="mic_denied">Le micro karaoké a besoin de l\'autorisation du microphone.</string>
+    <string name="mapping">Mapping vidéo</string>
+    <string name="map_start">Afficher sur le projecteur</string>
+    <string name="map_add">Ajouter photo ou vidéo</string>
+    <string name="map_mask">Ajouter un cache noir</string>
+    <string name="map_replace">Remplacer</string>
+    <string name="map_front">Devant</string>
+    <string name="map_reset">Réinit.</string>
+    <string name="map_delete">Supprimer</string>
+    <string name="map_outlines">Afficher contours et grille sur le projecteur</string>
+    <string name="map_fine">Réglage fin (coins plus lents)</string>
+    <string name="map_sound">Son des vidéos</string>
+    <string name="map_help">Touchez une surface pour la sélectionner. Faites glisser ses coins jaunes sur l\'objet, glissez à l\'intérieur pour la déplacer, pincez pour la redimensionner ou la tourner. Vous pouvez aussi partager des photos ou vidéos vers cette application, ou les faire glisser ici depuis une autre application en écran partagé.</string>
+    <string name="map_empty">Ajoutez une photo ou une vidéo pour commencer.</string>
+    <string name="map_ready">Prêt. Les changements apparaissent en direct sur le projecteur.</string>
+    <string name="map_live">Sur le projecteur</string>
+    <string name="map_busy">Arrêtez d\'abord la recopie d\'écran.</string>
+    <string name="map_no_projector">Choisissez d\'abord votre projecteur sur l\'écran principal.</string>
+    <string name="map_adding">Ajout…</string>
+    <string name="map_failed">Certains fichiers n\'ont pas pu être ajoutés.</string>
 </resources>

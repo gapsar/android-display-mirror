@@ -42,6 +42,7 @@ public class CastService extends Service {
   private static State state = State.IDLE;
   private static int lastError;
   private static Listener listener;
+  private static boolean mappingMode;
 
   private final Handler main = new Handler(Looper.getMainLooper());
   // disconnect() talks to the receiver and can block
@@ -52,6 +53,7 @@ public class CastService extends Service {
   private int raopPort;
   private boolean light;
   private boolean smooth;
+  private boolean mapping;
   private MediaProjection projection;
   private ScreenEncoder encoder;
   private WifiManager.WifiLock wifiLock;
@@ -88,6 +90,22 @@ public class CastService extends Service {
             .putExtra("smooth", smooth));
   }
 
+  // mapping draws its own picture, so it needs no screen capture
+  static void startMapping(Context context, String host, int port, boolean light, boolean smooth) {
+    context.startForegroundService(
+        new Intent(context, CastService.class)
+            .putExtra("mapping", true)
+            .putExtra("host", host)
+            .putExtra("port", port)
+            .putExtra("raop", Finder.raopPort(host))
+            .putExtra("light", light)
+            .putExtra("smooth", smooth));
+  }
+
+  static boolean isMapping() {
+    return state != State.IDLE && mappingMode;
+  }
+
   static void stop(Context context) {
     context.startService(new Intent(context, CastService.class).setAction(ACTION_STOP));
   }
@@ -103,11 +121,15 @@ public class CastService extends Service {
       finish(0);
       return START_NOT_STICKY;
     }
-    startForeground(
-        NOTIFICATION,
-        notification(R.string.state_connecting),
-        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
-    if (projection != null) return START_NOT_STICKY;
+    boolean wantsMapping = intent.getBooleanExtra("mapping", false);
+    // one cast at a time; the other mode has to be stopped first
+    if (state != State.IDLE) {
+      startForeground(NOTIFICATION, notification(R.string.state_casting), foregroundType());
+      return START_NOT_STICKY;
+    }
+    mapping = wantsMapping;
+    mappingMode = mapping;
+    startForeground(NOTIFICATION, notification(R.string.state_connecting), foregroundType());
 
     host = intent.getStringExtra("host");
     port = intent.getIntExtra("port", 7000);
@@ -115,6 +137,10 @@ public class CastService extends Service {
     light = intent.getBooleanExtra("light", false);
     smooth = intent.getBooleanExtra("smooth", true);
     retries = 0;
+    if (mapping) {
+      startCasting();
+      return START_NOT_STICKY;
+    }
     Intent data = intent.getParcelableExtra("data");
     MediaProjectionManager manager =
         (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
@@ -141,7 +167,17 @@ public class CastService extends Service {
           }
         },
         main);
+    startCasting();
+    return START_NOT_STICKY;
+  }
 
+  private int foregroundType() {
+    return mapping
+        ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+        : ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION;
+  }
+
+  private void startCasting() {
     // keeps the radio out of power save, which otherwise adds bursts of delay
     WifiManager wifi = (WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
     wifiLock = wifi.createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "cast");
@@ -150,7 +186,6 @@ public class CastService extends Service {
 
     setState(State.CONNECTING, 0);
     connect();
-    return START_NOT_STICKY;
   }
 
   private void connect() {
@@ -170,11 +205,14 @@ public class CastService extends Service {
     if (session != current) return;
     retries = 0;
     live = session;
+    if (mapping && session.streamHeight() > 0) {
+      MapScene.INSTANCE.setFrameAspect(session.streamWidth() / (float) session.streamHeight());
+    }
     if (encoder == null) {
       try {
         encoder =
             new ScreenEncoder(
-                projection,
+                mapping ? new MapRenderer() : new ScreenEncoder.Mirror(projection),
                 (int) session.streamWidth(),
                 (int) session.streamHeight(),
                 this::sendFrame);
@@ -241,7 +279,7 @@ public class CastService extends Service {
 
   @Override
   public void onDestroy() {
-    if (projection != null) finish(0);
+    if (state != State.IDLE) finish(0);
     background.shutdown();
     super.onDestroy();
   }

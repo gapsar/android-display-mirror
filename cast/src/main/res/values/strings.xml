@@ -37,4 +37,23 @@
     <string name="mic_volume">Voice volume</string>
     <string name="mic_reverb">Reverb</string>
     <string name="mic_denied">The karaoke mic needs the microphone permission.</string>
+    <string name="mapping">Projection mapping</string>
+    <string name="map_start">Show on projector</string>
+    <string name="map_add">Add photo or video</string>
+    <string name="map_mask">Add black mask</string>
+    <string name="map_replace">Replace</string>
+    <string name="map_front">Front</string>
+    <string name="map_reset">Reset</string>
+    <string name="map_delete">Delete</string>
+    <string name="map_outlines">Show outlines and grid on the projector</string>
+    <string name="map_fine">Fine adjustment (slower corners)</string>
+    <string name="map_sound">Play video sound</string>
+    <string name="map_help">Tap a surface to select it. Drag its yellow corners onto the object, drag inside to move it, pinch to resize or turn it. You can also share photos or videos to this app, or drag them here from another app in split screen.</string>
+    <string name="map_empty">Add a photo or video to start.</string>
+    <string name="map_ready">Ready. Changes show live on the projector.</string>
+    <string name="map_live">On the projector</string>
+    <string name="map_busy">Stop the screen mirroring first.</string>
+    <string name="map_no_projector">Choose your projector on the main screen first.</string>
+    <string name="map_adding">Adding…</string>
+    <string name="map_failed">Some files could not be added.</string>
 </resources>
