@@ -1,9 +1,13 @@
 package io.github.gapsar.cast;
 
+import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.ImageDecoder;
 import android.graphics.SurfaceTexture;
+import android.hardware.display.DisplayManager;
+import android.hardware.display.VirtualDisplay;
 import android.media.MediaPlayer;
+import android.media.projection.MediaProjection;
 import android.opengl.EGL14;
 import android.opengl.EGLConfig;
 import android.opengl.EGLContext;
@@ -61,8 +65,25 @@ final class MapRenderer implements ScreenEncoder.Source {
   // SurfaceTexture expects GL's bottom-up texture coordinates
   private static final float[] FLIP_V = {1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, 1, 0, 1};
 
+  private final Context appContext;
+  private final MediaProjection projection;
   private Thread thread;
   private volatile boolean running;
+
+  // live sources, shared by every surface of that kind; render thread only
+  private Live screen;
+  private VirtualDisplay screenDisplay;
+  private int screenW;
+  private int screenH;
+  private int frameCount;
+  private Live camera;
+  private CameraFeed cameraFeed;
+
+  // projection is null when no live screen was allowed for this session
+  MapRenderer(Context context, MediaProjection projection) {
+    appContext = context.getApplicationContext();
+    this.projection = projection;
+  }
 
   // render thread only
   private EGLDisplay display = EGL14.EGL_NO_DISPLAY;
@@ -114,6 +135,7 @@ final class MapRenderer implements ScreenEncoder.Source {
           layers = scene.snapshot();
           sync(layers, scene.sound());
         }
+        if (++frameCount % 15 == 0) followRotation();
         draw(layers, scene.outlines(), scene.selected());
         EGLExt.eglPresentationTimeANDROID(display, surface, System.nanoTime());
         EGL14.eglSwapBuffers(display, surface);
@@ -185,10 +207,15 @@ final class MapRenderer implements ScreenEncoder.Source {
   // keeps one texture or player per surface, matching the scene
   private void sync(List<MapScene.Layer> layers, boolean withSound) {
     Set<Long> keep = new HashSet<>();
+    boolean wantScreen = false;
+    boolean wantCamera = false;
     for (MapScene.Layer l : layers) {
       keep.add(l.id);
+      wantScreen |= l.type == MapScene.SCREEN;
+      wantCamera |= l.type == MapScene.CAMERA;
+      if (l.live()) continue;
       Media m = media.get(l.id);
-      if (m != null && m.path != null && m.path.equals(l.path)) continue;
+      if (m != null && java.util.Objects.equals(m.path, l.path)) continue;
       if (m != null) m.release();
       media.put(l.id, load(l));
     }
@@ -199,6 +226,69 @@ final class MapRenderer implements ScreenEncoder.Source {
       sound = withSound;
       for (Media m : media.values()) m.setSound(sound);
     }
+    // the projection allows a single display, so once made it stays until the session ends
+    if (wantScreen && screen == null && projection != null) startScreen();
+    if (wantCamera && camera == null) startCamera();
+    else if (!wantCamera && camera != null) stopCamera();
+  }
+
+  private void startScreen() {
+    int[] size = screenSize();
+    screenW = size[0];
+    screenH = size[1];
+    screen = new Live(screenW, screenH);
+    try {
+      screenDisplay =
+          projection.createVirtualDisplay(
+              "Projector Cast live",
+              screenW,
+              screenH,
+              appContext.getResources().getDisplayMetrics().densityDpi,
+              DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+              screen.surface,
+              null,
+              null);
+      CastLog.add("live screen " + screenW + "x" + screenH);
+    } catch (RuntimeException e) {
+      CastLog.add("live screen refused: " + e);
+    }
+  }
+
+  // the phone's current shape, at most 1280 on the long side
+  private int[] screenSize() {
+    DisplayManager dm = appContext.getSystemService(DisplayManager.class);
+    android.graphics.Point p = new android.graphics.Point();
+    dm.getDisplay(android.view.Display.DEFAULT_DISPLAY).getRealSize(p);
+    float scale = Math.min(1f, 1280f / Math.max(p.x, p.y));
+    return new int[] {Math.round(p.x * scale) & ~1, Math.round(p.y * scale) & ~1};
+  }
+
+  // a landscape app on a portrait capture would be a thin strip, so the capture turns with the phone
+  private void followRotation() {
+    if (screenDisplay == null) return;
+    int[] size = screenSize();
+    if ((size[0] > size[1]) == (screenW > screenH)) return;
+    screenW = size[0];
+    screenH = size[1];
+    screen.frames.setDefaultBufferSize(screenW, screenH);
+    try {
+      screenDisplay.resize(
+          screenW, screenH, appContext.getResources().getDisplayMetrics().densityDpi);
+    } catch (RuntimeException e) {
+      CastLog.add("live screen resize: " + e);
+    }
+  }
+
+  private void startCamera() {
+    camera = new Live(1280, 720);
+    cameraFeed = new CameraFeed(appContext, camera.frames, camera.surface);
+  }
+
+  private void stopCamera() {
+    if (cameraFeed != null) cameraFeed.close();
+    cameraFeed = null;
+    if (camera != null) camera.release();
+    camera = null;
   }
 
   private Media load(MapScene.Layer l) {
@@ -266,24 +356,47 @@ final class MapRenderer implements ScreenEncoder.Source {
     GLES20.glClearColor(0, 0, 0, 1);
     GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
     if (layers == null) return;
+    if (screen != null) screen.update();
+    if (camera != null) camera.update();
     for (MapScene.Layer l : layers) {
       float[] h = MapMath.squareToQuad(MapMath.toClip(l.corners));
-      Media m = media.get(l.id);
+      Program color = programs[MapScene.MASK];
       if (l.type == MapScene.MASK) {
-        quad(programs[MapScene.MASK], h, IDENTITY, GLES20.GL_TRIANGLE_FAN, square, 4, 0, 0, 0, 1);
-      } else if (m != null && m.texture != 0) {
-        float[] transform = IDENTITY;
-        if (m.frames != null) {
-          m.frames.updateTexImage();
-          m.frames.getTransformMatrix(st);
-          android.opengl.Matrix.multiplyMM(m.transform, 0, st, 0, FLIP_V, 0);
-          transform = m.transform;
-        }
-        int target = m.frames != null ? GLES11Ext.GL_TEXTURE_EXTERNAL_OES : GLES20.GL_TEXTURE_2D;
-        GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
-        GLES20.glBindTexture(target, m.texture);
-        quad(programs[l.type], h, transform, GLES20.GL_TRIANGLE_FAN, square, 4, 1, 1, 1, 1);
+        quad(color, h, IDENTITY, GLES20.GL_TRIANGLE_FAN, square, 4, 0, 0, 0, 1);
+        continue;
       }
+      int texture = 0;
+      float[] base = null;
+      if (l.type == MapScene.SCREEN && screen != null) {
+        texture = screen.texture;
+        base = screen.transform;
+      } else if (l.type == MapScene.CAMERA && camera != null && camera.started) {
+        texture = camera.texture;
+        base = camera.transform;
+      } else if (!l.live()) {
+        Media m = media.get(l.id);
+        if (m != null && m.texture != 0) {
+          texture = m.texture;
+          if (m.frames != null) {
+            m.frames.updateTexImage();
+            m.frames.getTransformMatrix(st);
+            android.opengl.Matrix.multiplyMM(m.transform, 0, st, 0, FLIP_V, 0);
+            base = m.transform;
+          }
+        }
+      }
+      if (texture == 0) {
+        // a live source that is not running yet
+        if (l.live()) quad(color, h, IDENTITY, GLES20.GL_TRIANGLE_FAN, square, 4, .1f, .1f, .15f, 1);
+        continue;
+      }
+      float[] transform = withRotation(base, l.rotation);
+      boolean external = base != null;
+      GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
+      GLES20.glBindTexture(
+          external ? GLES11Ext.GL_TEXTURE_EXTERNAL_OES : GLES20.GL_TEXTURE_2D, texture);
+      Program p = programs[external ? MapScene.VIDEO : MapScene.IMAGE];
+      quad(p, h, transform, GLES20.GL_TRIANGLE_FAN, square, 4, 1, 1, 1, 1);
     }
     if (!outlines) return;
     // alignment aids, drawn over everything
@@ -296,6 +409,23 @@ final class MapRenderer implements ScreenEncoder.Source {
       quad(p, h, IDENTITY, GLES20.GL_LINE_LOOP, square, 4, sel ? 1f : 0.2f, sel ? 0.8f : 0.6f, sel ? 0f : 1f, 1);
     }
   }
+
+  private final float[] rotated = new float[16];
+  private final float[] step = new float[16];
+
+  // (u, v) -> (v, 1 - u) per quarter turn, applied before the source's own transform
+  private float[] withRotation(float[] base, int turns) {
+    float[] out = base == null ? IDENTITY : base;
+    if (turns % 4 == 0) return out;
+    System.arraycopy(out, 0, rotated, 0, 16);
+    for (int i = 0; i < turns % 4; i++) {
+      android.opengl.Matrix.multiplyMM(step, 0, rotated, 0, QUARTER, 0);
+      System.arraycopy(step, 0, rotated, 0, 16);
+    }
+    return rotated;
+  }
+
+  private static final float[] QUARTER = {0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 1};
 
   private void quad(
       Program p,
@@ -323,6 +453,11 @@ final class MapRenderer implements ScreenEncoder.Source {
   private void tearDown() {
     for (Media m : media.values()) m.release();
     media.clear();
+    stopCamera();
+    if (screenDisplay != null) screenDisplay.release();
+    screenDisplay = null;
+    if (screen != null) screen.release();
+    screen = null;
     if (display != EGL14.EGL_NO_DISPLAY) {
       EGL14.eglMakeCurrent(
           display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT);
@@ -378,6 +513,36 @@ final class MapRenderer implements ScreenEncoder.Source {
       GLES20.glGetShaderiv(s, GLES20.GL_COMPILE_STATUS, ok, 0);
       if (ok[0] == 0) throw new IllegalStateException("shader: " + GLES20.glGetShaderInfoLog(s));
       return s;
+    }
+  }
+
+  // a texture fed by a live producer
+  private static final class Live {
+    final int texture = texture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES);
+    final SurfaceTexture frames = new SurfaceTexture(texture);
+    final Surface surface;
+    final float[] transform = new float[16];
+    private final float[] raw = new float[16];
+    volatile boolean started;
+
+    Live(int w, int h) {
+      frames.setDefaultBufferSize(w, h);
+      frames.setOnFrameAvailableListener(f -> started = true);
+      surface = new Surface(frames);
+      System.arraycopy(FLIP_V, 0, transform, 0, 16);
+    }
+
+    void update() {
+      if (!started) return;
+      frames.updateTexImage();
+      frames.getTransformMatrix(raw);
+      android.opengl.Matrix.multiplyMM(transform, 0, raw, 0, FLIP_V, 0);
+    }
+
+    void release() {
+      surface.release();
+      frames.release();
+      GLES20.glDeleteTextures(1, new int[] {texture}, 0);
     }
   }
 

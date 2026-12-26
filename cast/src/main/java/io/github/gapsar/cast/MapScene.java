@@ -15,6 +15,9 @@ final class MapScene {
   static final int IMAGE = 0;
   static final int VIDEO = 1;
   static final int MASK = 2;
+  // live sources: what the phone shows, and its back camera
+  static final int SCREEN = 3;
+  static final int CAMERA = 4;
 
   static final class Layer {
     final long id;
@@ -22,17 +25,29 @@ final class MapScene {
     final String path;
     final float aspect;
     final float[] corners;
+    // quarter turns clockwise of the picture inside its surface
+    int rotation;
 
-    Layer(long id, int type, String path, float aspect, float[] corners) {
+    Layer(long id, int type, String path, float aspect, float[] corners, int rotation) {
       this.id = id;
       this.type = type;
       this.path = path;
       this.aspect = aspect;
       this.corners = corners;
+      this.rotation = rotation;
+    }
+
+    boolean live() {
+      return type == SCREEN || type == CAMERA;
+    }
+
+    // width / height as shown, after rotation
+    float shownAspect() {
+      return rotation % 2 == 0 ? aspect : 1 / aspect;
     }
 
     Layer copy() {
-      return new Layer(id, type, path, aspect, corners.clone());
+      return new Layer(id, type, path, aspect, corners.clone(), rotation);
     }
   }
 
@@ -96,15 +111,20 @@ final class MapScene {
   }
 
   long add(int type, String path, float aspect) {
+    return add(type, path, aspect, 0);
+  }
+
+  long add(int type, String path, float aspect, int rotation) {
     long id;
     synchronized (this) {
       id = nextId++;
       float size = type == MASK ? 0.3f : 0.6f;
-      float[] c = MapMath.centered(aspect, frameAspect, size);
+      float shown = rotation % 2 == 0 ? aspect : 1 / aspect;
+      float[] c = MapMath.centered(shown, frameAspect, size);
       // stagger new surfaces so they do not hide each other exactly
       float shift = (layers.size() % 5) * 0.04f;
       for (int i = 0; i < 8; i++) c[i] += shift;
-      layers.add(new Layer(id, type, path, aspect, c));
+      layers.add(new Layer(id, type, path, aspect, c, rotation));
       selected = id;
     }
     changed();
@@ -160,10 +180,24 @@ final class MapScene {
     synchronized (this) {
       Layer l = locate(id);
       if (l == null) return;
-      float[] c = MapMath.centered(l.aspect, frameAspect, l.type == MASK ? 0.3f : 0.6f);
+      float[] c = MapMath.centered(l.shownAspect(), frameAspect, l.type == MASK ? 0.3f : 0.6f);
       System.arraycopy(c, 0, l.corners, 0, 8);
     }
     changed();
+  }
+
+  void rotate(long id) {
+    synchronized (this) {
+      Layer l = locate(id);
+      if (l == null) return;
+      l.rotation = (l.rotation + 1) % 4;
+    }
+    changed();
+  }
+
+  synchronized boolean has(int type) {
+    for (Layer l : layers) if (l.type == type) return true;
+    return false;
   }
 
   void setOutlines(boolean on) {
@@ -219,7 +253,13 @@ final class MapScene {
         float[] corners = new float[8];
         for (int k = 0; k < 8; k++) corners[k] = (float) c.getDouble(k);
         layers.add(
-            new Layer(nextId++, o.getInt("type"), path, (float) o.optDouble("aspect", 1), corners));
+            new Layer(
+                nextId++,
+                o.getInt("type"),
+                path,
+                (float) o.optDouble("aspect", 1),
+                corners,
+                o.optInt("rotation", 0)));
       }
     } catch (JSONException e) {
       CastLog.add("mapping layout unreadable: " + e);
@@ -239,6 +279,7 @@ final class MapScene {
         o.put("type", l.type);
         if (l.path != null) o.put("path", l.path);
         o.put("aspect", l.aspect);
+        o.put("rotation", l.rotation);
         JSONArray c = new JSONArray();
         for (float v : l.corners) c.put(v);
         o.put("corners", c);

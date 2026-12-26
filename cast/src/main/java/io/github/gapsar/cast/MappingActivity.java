@@ -1,9 +1,12 @@
 package io.github.gapsar.cast;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.ClipData;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.media.projection.MediaProjectionManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -22,6 +25,8 @@ import java.util.List;
 public class MappingActivity extends Activity implements MapScene.Listener {
   private static final int REQUEST_MEDIA = 10;
   private static final int REQUEST_REPLACE = 11;
+  private static final int REQUEST_CAPTURE = 12;
+  private static final int REQUEST_CAMERA = 13;
 
   private final MapScene scene = MapScene.INSTANCE;
   private SharedPreferences prefs;
@@ -32,6 +37,7 @@ public class MappingActivity extends Activity implements MapScene.Listener {
   private Button front;
   private Button delete;
   private Button reset;
+  private Button rotate;
   private long replacing;
 
   @Override
@@ -47,6 +53,7 @@ public class MappingActivity extends Activity implements MapScene.Listener {
     front = findViewById(R.id.map_front);
     delete = findViewById(R.id.map_delete);
     reset = findViewById(R.id.map_reset);
+    rotate = findViewById(R.id.map_rotate);
 
     editor.setSaver(() -> scene.save(this));
     editor.setOnDragListener((v, e) -> onDrag(e));
@@ -57,6 +64,9 @@ public class MappingActivity extends Activity implements MapScene.Listener {
           replacing = scene.selected();
           pick(REQUEST_REPLACE);
         });
+    findViewById(R.id.map_screen).setOnClickListener(v -> addScreen());
+    findViewById(R.id.map_camera).setOnClickListener(v -> addCamera());
+    rotate.setOnClickListener(v -> edit(() -> scene.rotate(scene.selected())));
     front.setOnClickListener(v -> edit(() -> scene.toFront(scene.selected())));
     reset.setOnClickListener(v -> edit(() -> scene.reset(scene.selected())));
     delete.setOnClickListener(v -> edit(() -> forget(scene.remove(scene.selected()))));
@@ -114,8 +124,10 @@ public class MappingActivity extends Activity implements MapScene.Listener {
   }
 
   private void refresh(int error) {
-    boolean has = scene.find(scene.selected()) != null;
-    replace.setEnabled(has && scene.find(scene.selected()).type != MapScene.MASK);
+    MapScene.Layer sel = scene.find(scene.selected());
+    boolean has = sel != null;
+    replace.setEnabled(has && sel.type != MapScene.MASK && !sel.live());
+    rotate.setEnabled(has && sel.type != MapScene.MASK);
     front.setEnabled(has);
     delete.setEnabled(has);
     reset.setEnabled(has);
@@ -133,12 +145,18 @@ public class MappingActivity extends Activity implements MapScene.Listener {
     } else {
       castButton.setText(R.string.stop);
       castButton.setEnabled(true);
-      status.setText(
-          state == CastService.State.CASTING
-              ? R.string.map_live
-              : state == CastService.State.RECONNECTING
-                  ? R.string.state_reconnecting
-                  : R.string.state_connecting);
+      if (state == CastService.State.CASTING
+          && scene.has(MapScene.SCREEN)
+          && !CastService.hasLiveScreen()) {
+        status.setText(R.string.map_restart_screen);
+      } else {
+        status.setText(
+            state == CastService.State.CASTING
+                ? R.string.map_live
+                : state == CastService.State.RECONNECTING
+                    ? R.string.state_reconnecting
+                    : R.string.state_connecting);
+      }
     }
   }
 
@@ -147,17 +165,59 @@ public class MappingActivity extends Activity implements MapScene.Listener {
       CastService.stop(this);
       return;
     }
-    String host = prefs.getString("host", null);
-    if (host == null) {
+    if (prefs.getString("host", null) == null) {
       Toast.makeText(this, R.string.map_no_projector, Toast.LENGTH_LONG).show();
       return;
     }
+    if (scene.has(MapScene.SCREEN)) {
+      // no fixed display here, so Android offers to share a single app or the whole screen
+      MediaProjectionManager manager = getSystemService(MediaProjectionManager.class);
+      startActivityForResult(manager.createScreenCaptureIntent(), REQUEST_CAPTURE);
+    } else {
+      startMapping(0, null);
+    }
+  }
+
+  private void startMapping(int code, Intent data) {
     CastService.startMapping(
         this,
-        host,
+        code,
+        data,
+        prefs.getString("host", null),
         prefs.getInt("port", 7000),
         prefs.getBoolean("light", false),
         prefs.getBoolean("smooth", true));
+  }
+
+  private void addScreen() {
+    // a landscape surface suits most apps worth projecting; the capture turns with the phone
+    android.graphics.Point p = new android.graphics.Point();
+    getDisplay().getRealSize(p);
+    float aspect = Math.max(p.x, p.y) / (float) Math.min(p.x, p.y);
+    scene.add(MapScene.SCREEN, null, aspect);
+    scene.save(this);
+    if (CastService.isMapping() && !CastService.hasLiveScreen()) {
+      Toast.makeText(this, R.string.map_restart_screen, Toast.LENGTH_LONG).show();
+    }
+  }
+
+  private void addCamera() {
+    if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+      requestPermissions(new String[] {Manifest.permission.CAMERA}, REQUEST_CAMERA);
+      return;
+    }
+    int turns = CameraFeed.backRotation(this);
+    scene.add(MapScene.CAMERA, null, 16f / 9f, turns);
+    scene.save(this);
+    CastService.refresh(this);
+  }
+
+  @Override
+  public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
+    super.onRequestPermissionsResult(request, permissions, results);
+    if (request != REQUEST_CAMERA) return;
+    if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) addCamera();
+    else Toast.makeText(this, R.string.map_camera_denied, Toast.LENGTH_LONG).show();
   }
 
   private void pick(int request) {
@@ -180,6 +240,12 @@ public class MappingActivity extends Activity implements MapScene.Listener {
   @Override
   protected void onActivityResult(int request, int result, Intent data) {
     super.onActivityResult(request, result, data);
+    if (request == REQUEST_CAPTURE) {
+      // refused: the other surfaces still go up, the live one stays dark
+      if (result == RESULT_OK && data != null) startMapping(result, data);
+      else startMapping(0, null);
+      return;
+    }
     if (result != RESULT_OK || data == null) return;
     List<Uri> uris = uris(data.getClipData(), data.getData());
     if (request == REQUEST_REPLACE && !uris.isEmpty()) {

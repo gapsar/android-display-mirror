@@ -48,7 +48,7 @@
     <string name="map_outlines">Show outlines and grid on the projector</string>
     <string name="map_fine">Fine adjustment (slower corners)</string>
     <string name="map_sound">Play video sound</string>
-    <string name="map_help">Tap a surface to select it. Drag its yellow corners onto the object, drag inside to move it, pinch to resize or turn it. You can also share photos or videos to this app, or drag them here from another app in split screen.</string>
+    <string name="map_help">Tap a surface to select it. Drag its yellow corners onto the object, drag inside to move it, pinch to resize or turn it. For a live screen: align it here, tap Show on projector, then open the app you want; come back here to adjust. Copy-protected apps such as Netflix show black. You can also share photos or videos to this app, or drag them here from another app in split screen.</string>
     <string name="map_empty">Add a photo or video to start.</string>
     <string name="map_ready">Ready. Changes show live on the projector.</string>
     <string name="map_live">On the projector</string>
@@ -56,4 +56,9 @@
     <string name="map_no_projector">Choose your projector on the main screen first.</string>
     <string name="map_adding">Adding…</string>
     <string name="map_failed">Some files could not be added.</string>
+    <string name="map_screen">Live screen</string>
+    <string name="map_camera">Camera</string>
+    <string name="map_rotate">Rotate</string>
+    <string name="map_restart_screen">To show the live screen, stop and start the projector again.</string>
+    <string name="map_camera_denied">The camera surface needs the camera permission.</string>
 </resources>

@@ -63,6 +63,26 @@
                 android:orientation="horizontal">
 
                 <Button
+                    android:id="@+id/map_screen"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/map_screen" />
+
+                <Button
+                    android:id="@+id/map_camera"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/map_camera" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+
+                <Button
                     android:id="@+id/map_replace"
                     style="?android:attr/borderlessButtonStyle"
                     android:layout_width="0dp"
@@ -71,12 +91,26 @@
                     android:text="@string/map_replace" />
 
                 <Button
+                    android:id="@+id/map_rotate"
+                    style="?android:attr/borderlessButtonStyle"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/map_rotate" />
+
+                <Button
                     android:id="@+id/map_front"
                     style="?android:attr/borderlessButtonStyle"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:text="@string/map_front" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
 
                 <Button
                     android:id="@+id/map_reset"

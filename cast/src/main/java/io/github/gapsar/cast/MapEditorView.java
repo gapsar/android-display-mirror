@@ -32,6 +32,7 @@ public class MapEditorView extends View implements MapScene.Listener {
   private final Map<String, Bitmap> previews = new HashMap<>();
   private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
   private final Paint line = new Paint(Paint.ANTI_ALIAS_FLAG);
+  private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
   private final Paint bitmapPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
   private final Matrix matrix = new Matrix();
   private final Path path = new Path();
@@ -111,13 +112,27 @@ public class MapEditorView extends View implements MapScene.Listener {
         canvas.drawPath(quad(c), fill);
         continue;
       }
+      if (l.live()) {
+        fill.setColor(l.type == MapScene.SCREEN ? Color.rgb(30, 60, 110) : Color.rgb(30, 90, 60));
+        canvas.drawPath(quad(c), fill);
+        label(canvas, c, l);
+        continue;
+      }
       Bitmap b = preview(l);
       if (b == null) {
         fill.setColor(Color.DKGRAY);
         canvas.drawPath(quad(c), fill);
       } else {
         float bw = b.getWidth(), bh = b.getHeight();
-        matrix.setPolyToPoly(new float[] {0, 0, bw, 0, bw, bh, 0, bh}, 0, c, 0, 4);
+        float[] img = {0, 0, bw, 0, bw, bh, 0, bh};
+        // the corner of the picture that lands on each surface corner after clockwise turns
+        float[] src = new float[8];
+        for (int i = 0; i < 4; i++) {
+          int k = ((i - l.rotation) % 4 + 4) % 4;
+          src[2 * i] = img[2 * k];
+          src[2 * i + 1] = img[2 * k + 1];
+        }
+        matrix.setPolyToPoly(src, 0, c, 0, 4);
         canvas.drawBitmap(b, matrix, bitmapPaint);
       }
     }
@@ -133,6 +148,17 @@ public class MapEditorView extends View implements MapScene.Listener {
         canvas.drawCircle(c[2 * i], c[2 * i + 1], 9 * density, fill);
       }
     }
+  }
+
+  private void label(Canvas canvas, float[] c, MapScene.Layer l) {
+    float cx = (c[0] + c[2] + c[4] + c[6]) / 4;
+    float cy = (c[1] + c[3] + c[5] + c[7]) / 4;
+    text.setColor(Color.WHITE);
+    text.setTextSize(14 * density);
+    text.setTextAlign(Paint.Align.CENTER);
+    String name =
+        getContext().getString(l.type == MapScene.SCREEN ? R.string.map_screen : R.string.map_camera);
+    canvas.drawText(name, cx, cy + 5 * density, text);
   }
 
   private Path quad(float[] c) {

@@ -48,7 +48,7 @@
     <string name="map_outlines">Afficher contours et grille sur le projecteur</string>
     <string name="map_fine">Réglage fin (coins plus lents)</string>
     <string name="map_sound">Son des vidéos</string>
-    <string name="map_help">Touchez une surface pour la sélectionner. Faites glisser ses coins jaunes sur l\'objet, glissez à l\'intérieur pour la déplacer, pincez pour la redimensionner ou la tourner. Vous pouvez aussi partager des photos ou vidéos vers cette application, ou les faire glisser ici depuis une autre application en écran partagé.</string>
+    <string name="map_help">Touchez une surface pour la sélectionner. Faites glisser ses coins jaunes sur l\'objet, glissez à l\'intérieur pour la déplacer, pincez pour la redimensionner ou la tourner. Pour l\'écran en direct : alignez-le ici, touchez Afficher sur le projecteur, puis ouvrez l\'application voulue ; revenez ici pour ajuster. Les applications protégées comme Netflix restent noires. Vous pouvez aussi partager des photos ou vidéos vers cette application, ou les faire glisser ici depuis une autre application en écran partagé.</string>
     <string name="map_empty">Ajoutez une photo ou une vidéo pour commencer.</string>
     <string name="map_ready">Prêt. Les changements apparaissent en direct sur le projecteur.</string>
     <string name="map_live">Sur le projecteur</string>
@@ -56,4 +56,9 @@
     <string name="map_no_projector">Choisissez d\'abord votre projecteur sur l\'écran principal.</string>
     <string name="map_adding">Ajout…</string>
     <string name="map_failed">Certains fichiers n\'ont pas pu être ajoutés.</string>
+    <string name="map_screen">Écran en direct</string>
+    <string name="map_camera">Caméra</string>
+    <string name="map_rotate">Pivoter</string>
+    <string name="map_restart_screen">Pour afficher l\'écran en direct, arrêtez puis relancez le projecteur.</string>
+    <string name="map_camera_denied">La surface caméra a besoin de l\'autorisation de la caméra.</string>
 </resources>

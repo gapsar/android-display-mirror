@@ -1,5 +1,6 @@
 package io.github.gapsar.cast;
 
+import android.Manifest;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -7,6 +8,7 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
 import android.media.projection.MediaProjection;
 import android.media.projection.MediaProjectionManager;
@@ -34,6 +36,7 @@ public class CastService extends Service {
   }
 
   private static final String ACTION_STOP = "stop";
+  private static final String ACTION_REFRESH = "refresh";
   private static final String CHANNEL = "cast";
   private static final int NOTIFICATION = 1;
   private static final int MAX_RETRIES = 15;
@@ -43,6 +46,7 @@ public class CastService extends Service {
   private static int lastError;
   private static Listener listener;
   private static boolean mappingMode;
+  private static boolean liveScreen;
 
   private final Handler main = new Handler(Looper.getMainLooper());
   // disconnect() talks to the receiver and can block
@@ -54,6 +58,7 @@ public class CastService extends Service {
   private boolean light;
   private boolean smooth;
   private boolean mapping;
+  private boolean capture;
   private MediaProjection projection;
   private ScreenEncoder encoder;
   private WifiManager.WifiLock wifiLock;
@@ -90,11 +95,20 @@ public class CastService extends Service {
             .putExtra("smooth", smooth));
   }
 
-  // mapping draws its own picture, so it needs no screen capture
-  static void startMapping(Context context, String host, int port, boolean light, boolean smooth) {
+  // mapping draws its own picture; screen capture is only needed for a live screen surface (data may be null)
+  static void startMapping(
+      Context context,
+      int code,
+      Intent data,
+      String host,
+      int port,
+      boolean light,
+      boolean smooth) {
     context.startForegroundService(
         new Intent(context, CastService.class)
             .putExtra("mapping", true)
+            .putExtra("code", code)
+            .putExtra("data", data)
             .putExtra("host", host)
             .putExtra("port", port)
             .putExtra("raop", Finder.raopPort(host))
@@ -104,6 +118,17 @@ public class CastService extends Service {
 
   static boolean isMapping() {
     return state != State.IDLE && mappingMode;
+  }
+
+  static boolean hasLiveScreen() {
+    return isMapping() && liveScreen;
+  }
+
+  // lets the running service add the camera to what it is allowed to use in the background
+  static void refresh(Context context) {
+    if (state != State.IDLE) {
+      context.startService(new Intent(context, CastService.class).setAction(ACTION_REFRESH));
+    }
   }
 
   static void stop(Context context) {
@@ -122,6 +147,10 @@ public class CastService extends Service {
       return START_NOT_STICKY;
     }
     boolean wantsMapping = intent.getBooleanExtra("mapping", false);
+    if (ACTION_REFRESH.equals(intent.getAction()) && state == State.IDLE) {
+      stopSelf();
+      return START_NOT_STICKY;
+    }
     // one cast at a time; the other mode has to be stopped first
     if (state != State.IDLE) {
       startForeground(NOTIFICATION, notification(R.string.state_casting), foregroundType());
@@ -129,6 +158,8 @@ public class CastService extends Service {
     }
     mapping = wantsMapping;
     mappingMode = mapping;
+    capture = intent.getParcelableExtra("data") != null;
+    liveScreen = false;
     startForeground(NOTIFICATION, notification(R.string.state_connecting), foregroundType());
 
     host = intent.getStringExtra("host");
@@ -137,7 +168,7 @@ public class CastService extends Service {
     light = intent.getBooleanExtra("light", false);
     smooth = intent.getBooleanExtra("smooth", true);
     retries = 0;
-    if (mapping) {
+    if (mapping && !capture) {
       startCasting();
       return START_NOT_STICKY;
     }
@@ -151,10 +182,16 @@ public class CastService extends Service {
         CastLog.add("projection refused: " + e);
       }
     }
+    if (projection == null && mapping) {
+      // carry on without the live screen
+      startCasting();
+      return START_NOT_STICKY;
+    }
     if (projection == null) {
       finish(R.string.err_capture);
       return START_NOT_STICKY;
     }
+    liveScreen = mapping;
     MediaProjection mine = projection;
     projection.registerCallback(
         new MediaProjection.Callback() {
@@ -163,7 +200,13 @@ public class CastService extends Service {
             // also fires after our own stop(), when there is nothing left to do
             if (projection != mine) return;
             CastLog.add("capture stopped by Android or the user");
-            finish(0);
+            // mapping goes on with its other surfaces; the live one keeps its last picture
+            if (mapping) {
+              liveScreen = false;
+              if (listener != null) listener.onState(state, 0);
+            } else {
+              finish(0);
+            }
           }
         },
         main);
@@ -172,9 +215,15 @@ public class CastService extends Service {
   }
 
   private int foregroundType() {
-    return mapping
-        ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
-        : ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION;
+    if (!mapping) return ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION;
+    int type = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK;
+    if (capture) type |= ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION;
+    // keeps the camera running while another app is on screen
+    if (MapScene.INSTANCE.has(MapScene.CAMERA)
+        && checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+      type |= ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA;
+    }
+    return type;
   }
 
   private void startCasting() {
@@ -212,7 +261,7 @@ public class CastService extends Service {
       try {
         encoder =
             new ScreenEncoder(
-                mapping ? new MapRenderer() : new ScreenEncoder.Mirror(projection),
+                mapping ? new MapRenderer(this, projection) : new ScreenEncoder.Mirror(projection),
                 (int) session.streamWidth(),
                 (int) session.streamHeight(),
                 this::sendFrame);
